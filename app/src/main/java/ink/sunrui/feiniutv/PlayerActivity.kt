@@ -122,10 +122,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
         }
     }
 
-    // overlay 自动淡出：3 秒无按键则隐藏；任何按键唤醒
+    // overlay 自动淡出：3 秒无按键则隐藏；任何按键唤醒；用户暂停时保持显示直到恢复播放
     private val overlayHandler = android.os.Handler(android.os.Looper.getMainLooper())
-    private val hideOverlayRunnable = Runnable { setOverlayVisible(false) }
+    private val hideOverlayRunnable = Runnable { if (!userPaused) setOverlayVisible(false) }
     private var overlayVisible = true
+    private var userPaused = false
 
     private var playerInitialized = false
 
@@ -813,6 +814,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
         // 清晰度（currentIsOriginal/currentResolution/currentBitrate）跨集保留，用户选了固定档就继续尝试该档；
         // 新片源没有该档时 resolveAndPlay 会回退到原画优先
         // currentSpeed 保留（用户期望连贯）
+        userPaused = false
 
         setOverlayVisible(true)
         scheduleOverlayHide()
@@ -874,36 +876,43 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
             KeyEvent.KEYCODE_ENTER,
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
                 mediaPlayer?.let {
-                    if (it.isPlaying) {
-                        it.pause()
-                        Toast.makeText(this, "暂停", Toast.LENGTH_SHORT).show()
-                    } else {
-                        it.start()
-                        Toast.makeText(this, "继续播放", Toast.LENGTH_SHORT).show()
-                    }
+                    if (it.isPlaying) pausePlayback() else resumePlayback()
                 }
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_PLAY -> {
                 mediaPlayer?.let {
-                    if (!it.isPlaying) {
-                        it.start()
-                        Toast.makeText(this, "继续播放", Toast.LENGTH_SHORT).show()
-                    }
+                    if (!it.isPlaying) resumePlayback()
                 }
                 return true
             }
             KeyEvent.KEYCODE_MEDIA_PAUSE -> {
                 mediaPlayer?.let {
-                    if (it.isPlaying) {
-                        it.pause()
-                        Toast.makeText(this, "暂停", Toast.LENGTH_SHORT).show()
-                    }
+                    if (it.isPlaying) pausePlayback()
                 }
                 return true
             }
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** 用户暂停：底部进度条和时间保持显示，不参与自动淡出，直到再次播放 */
+    private fun pausePlayback() {
+        val p = mediaPlayer ?: return
+        userPaused = true
+        overlayHandler.removeCallbacks(hideOverlayRunnable)
+        setOverlayVisible(true)
+        runCatching { p.pause() }
+        Toast.makeText(this, "暂停", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 用户恢复播放：恢复 overlay 的 3 秒自动隐藏 */
+    private fun resumePlayback() {
+        val p = mediaPlayer ?: return
+        userPaused = false
+        runCatching { p.start() }
+        Toast.makeText(this, "继续播放", Toast.LENGTH_SHORT).show()
+        scheduleOverlayHide()
     }
 
     private fun executeSeek() {
@@ -1236,6 +1245,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
         pendingSeekAfterPrepareMs = if (pos > 0L) pos else -1L
         pendingSeekFromResumeMs = -1L
         lastKnownPositionMs = pos
+        userPaused = false
         startPlayback(url, token)
     }
 
@@ -1275,6 +1285,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     private fun scheduleOverlayHide() {
         overlayHandler.removeCallbacks(hideOverlayRunnable)
+        if (userPaused) return
         overlayHandler.postDelayed(hideOverlayRunnable, 3000)
     }
 
