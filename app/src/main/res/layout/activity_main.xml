@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  主页（MovieLab 风格首屏）：
+  - 深蓝黑渐变底色
+  - 顶部品牌栏：蓝色播放标识 +「媒体库」+ FNOS，右上仅时钟（无设置按钮）
+  - 主体：3 列 × 2 行 16:9 拼贴大卡片（多封面竖条 + 倒影渐隐 + 白色焦点边 + 卡下库名）
+  - 左下：当前焦点大标题；无右下提示文字
+  - 系统状态栏由主题统一隐藏（windowFullscreen）
+-->
+<androidx.constraintlayout.widget.ConstraintLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/mainRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_movielab_screen">
+
+    <!-- MovieLab 品牌栏（无设置按钮） -->
+    <LinearLayout
+        android:id="@+id/topBar"
+        android:layout_width="0dp"
+        android:layout_height="69dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/space_screen_start"
+        android:paddingEnd="@dimen/space_screen_start"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <ImageView
+            android:id="@+id/brandBadge"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
+            android:background="@drawable/bg_brand_badge"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_brand_triangle" />
+
+        <TextView
+            android:id="@+id/brandText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="11dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.02"
+            android:text="@string/brand_title"
+            android:textColor="#FFFFFFFF"
+            android:textSize="21sp" />
+
+        <TextView
+            android:id="@+id/brandSubtitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:fontFamily="sans-serif"
+            android:letterSpacing="0.12"
+            android:text="@string/brand_subtitle"
+            android:textColor="#FF8C93A8"
+            android:textSize="11sp" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <!-- 右上角：设置入口 + 时钟 -->
+        <TextView
+            android:id="@+id/settingsButton"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:layout_marginEnd="16dp"
+            android:background="@drawable/bg_tab_selector"
+            android:clickable="true"
+            android:focusable="true"
+            android:fontFamily="sans-serif-medium"
+            android:gravity="center"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/settings_entry"
+            android:textColor="@color/tab_text_color"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/clockText"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif"
+            android:textColor="#FFE6EAF5"
+            android:textSize="15sp" />
+    </LinearLayout>
+
+    <!-- 3 列 16:9 媒体库卡片网格 -->
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/libraryGrid"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:clipChildren="false"
+        android:clipToPadding="false"
+        android:paddingStart="77dp"
+        android:paddingTop="15dp"
+        android:paddingEnd="53dp"
+        android:paddingBottom="72dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topBar" />
+
+    <!-- MovieLab 左下焦点大标题 -->
+    <TextView
+        android:id="@+id/focusTitleText"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="77dp"
+        android:layout_marginEnd="77dp"
+        android:layout_marginBottom="40dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:maxLines="1"
+        android:shadowColor="#CC0B1226"
+        android:shadowDx="0"
+        android:shadowDy="2"
+        android:shadowRadius="6"
+        android:textColor="#FFFFFFFF"
+        android:textSize="21sp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        tools:text="伊娜和恰恰" />
+
+    <!-- 空态 / 错误提示 -->
+    <TextView
+        android:id="@+id/emptyHint"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="100dp"
+        android:layout_marginEnd="100dp"
+        android:ellipsize="end"
+        android:gravity="center"
+        android:maxLines="4"
+        android:textColor="#FF8C93A8"
+        android:textSize="@dimen/text_body"
+        android:visibility="gone"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/topBar"
+        tools:text="没有可用媒体库" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>

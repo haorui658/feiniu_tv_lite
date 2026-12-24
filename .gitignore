@@ -1,0 +1,40 @@
+# Gradle
+.gradle/
+build/
+**/build/
+local.properties
+captures/
+externalNativeBuild/
+.cxx/
+.kotlin/
+
+# IntelliJ / Android Studio
+*.iml
+.idea/
+*.iws
+*.ipr
+out/
+
+# macOS
+.DS_Store
+
+# 调试 / 发布产物
+*.apk
+*.aab
+*.apks
+*.aar
+*.jks
+*.keystore
+keystore.properties
+*.hprof
+
+# 根目录截图垃圾（debug 截图惯放在此）
+/*.png
+/*.jpg
+/*.jpeg
+
+# 杂项
+.ruff_cache/
+.vscode/
+*.log
+hs_err_pid*

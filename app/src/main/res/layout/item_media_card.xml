@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MovieLab 单图 16:9 卡片：缩略图 + 白色焦点描边 + 卡下标题 -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/cardRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:clickable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:focusable="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:duplicateParentState="true"
+        android:orientation="vertical">
+
+        <ink.sunrui.feiniutv.widget.RoundedFrameLayout
+            android:id="@+id/thumbFrame"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="#FF0F1730"
+            android:duplicateParentState="true"
+            app:aspectRatio="1.7778"
+            app:cornerRadius="10dp">
+
+            <ImageView
+                android:id="@+id/thumbImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop"
+                tools:src="@android:drawable/ic_menu_gallery" />
+
+            <!-- 已看进度条（底部，仅 watched_ts>0 时显示）-->
+            <ProgressBar
+                android:id="@+id/cardProgress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="3dp"
+                android:layout_gravity="bottom"
+                android:max="1000"
+                android:progress="0"
+                android:progressDrawable="@drawable/progress_player"
+                android:visibility="gone"
+                tools:progress="350"
+                tools:visibility="visible" />
+
+            <!-- 焦点白描边 -->
+            <View
+                android:id="@+id/cardBorder"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_card_focus"
+                android:duplicateParentState="true" />
+        </ink.sunrui.feiniutv.widget.RoundedFrameLayout>
+
+        <TextView
+            android:id="@+id/cardTitle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="7dp"
+            android:duplicateParentState="true"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:textColor="#FFE8ECF6"
+            android:textSize="14sp"
+            tools:text="101-103 综合篇.mp4" />
+    </LinearLayout>
+
+</FrameLayout>

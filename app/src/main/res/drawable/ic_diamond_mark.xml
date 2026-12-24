@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- VidHub 菱形 + MovieLab 品牌蓝：左上角标识（内方 8dp 旋转 45° 后完整呈现菱形） -->
+<rotate xmlns:android="http://schemas.android.com/apk/res/android"
+    android:fromDegrees="45"
+    android:toDegrees="45"
+    android:pivotX="50%"
+    android:pivotY="50%">
+    <shape android:shape="rectangle">
+        <solid android:color="#FF3374DB" />
+        <size android:width="8dp" android:height="8dp" />
+    </shape>
+</rotate>

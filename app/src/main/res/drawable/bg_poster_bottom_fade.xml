@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 海报底部渐暗，保证右下角时长/评分胶囊清晰可读 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:angle="270"
+        android:endColor="#99000000"
+        android:startColor="#00000000"
+        android:type="linear" />
+    <corners android:radius="@dimen/poster_radius" />
+</shape>

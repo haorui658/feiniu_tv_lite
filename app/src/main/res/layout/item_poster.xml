@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  VidHub 风格海报卡（2:3 圆角海报 + 类型/时长角标 + 双行信息）
+  - posterRoot 为焦点宿主，clipChildren=false 让焦点描边与缩放不被裁切
+  - duplicateParentState 把焦点态传递给描边覆盖层与文字
+-->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/posterRoot"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content"
+    android:layout_marginEnd="@dimen/poster_gap_h"
+    android:layout_marginBottom="@dimen/poster_gap_v"
+    android:clickable="true"
+    android:clipChildren="false"
+    android:clipToPadding="false"
+    android:focusable="true">
+
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clipChildren="false"
+        android:duplicateParentState="true"
+        android:orientation="vertical">
+
+        <FrameLayout
+            android:id="@+id/posterFrame"
+            android:layout_width="@dimen/poster_width"
+            android:layout_height="@dimen/poster_height"
+            android:background="@drawable/bg_poster_placeholder"
+            android:clipChildren="false"
+            android:duplicateParentState="true">
+
+            <ImageView
+                android:id="@+id/posterImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:contentDescription="@null"
+                android:scaleType="centerCrop"
+                tools:src="@android:drawable/ic_menu_gallery" />
+
+            <!-- 底部渐暗，保证角标可读 -->
+            <View
+                android:id="@+id/posterScrim"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_poster_bottom_fade"
+                android:duplicateParentState="true" />
+
+            <!-- 左上角类型标签：电影 / 剧集 / 目录 / 视频，便于区分同名条目 -->
+            <TextView
+                android:id="@+id/typeBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|start"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_badge_glass"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:maxLines="1"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:textColor="@color/text_title"
+                android:textSize="11sp"
+                android:visibility="gone"
+                tools:text="剧集"
+                tools:visibility="visible" />
+
+            <!-- 右下角时长徽标 -->
+            <TextView
+                android:id="@+id/durationBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|end"
+                android:layout_margin="8dp"
+                android:background="@drawable/bg_badge_glass"
+                android:fontFamily="sans-serif-medium"
+                android:paddingStart="8dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="3dp"
+                android:textColor="@color/text_title"
+                android:textSize="11sp"
+                android:visibility="gone"
+                tools:text="1:45:20" />
+
+            <!-- 焦点描边覆盖层 -->
+            <View
+                android:id="@+id/posterFocusFrame"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_poster_focus"
+                android:duplicateParentState="true" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/titleText"
+            android:layout_width="@dimen/poster_width"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="9dp"
+            android:duplicateParentState="true"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:maxLines="1"
+            android:textColor="@color/text_desc"
+            android:textSize="@dimen/poster_title_size"
+            tools:text="电影标题示例文本" />
+
+        <TextView
+            android:id="@+id/subtitleText"
+            android:layout_width="@dimen/poster_width"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:duplicateParentState="true"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif"
+            android:maxLines="1"
+            android:textColor="@color/text_tips"
+            android:textSize="@dimen/poster_subtitle_size"
+            tools:text="剧集 · 1:45:20" />
+    </LinearLayout>
+
+</FrameLayout>

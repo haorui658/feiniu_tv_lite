@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- MovieLab 风格深蓝氛围光：极淡，仅提升层次，不干扰 VidHub 极简海报墙 -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:gradientRadius="900dp"
+        android:centerX="50%"
+        android:centerY="10%"
+        android:endColor="#00182642"
+        android:startColor="#26182642"
+        android:type="radial" />
+</shape>

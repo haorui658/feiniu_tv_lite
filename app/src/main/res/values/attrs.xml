@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="RoundedFrameLayout">
+        <attr name="cornerRadius" format="dimension" />
+        <!-- 宽高比（宽/高），>0 时按宽度自动定高，用于 16:9 卡片 -->
+        <attr name="aspectRatio" format="float" />
+    </declare-styleable>
+</resources>
