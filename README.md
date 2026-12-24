@@ -12,6 +12,12 @@
 
 ---
 
+## 界面预览
+
+![飞牛TV Lite 媒体库首页](docs/screenshots/media-library.jpg)
+
+---
+
 ## 功能特性
 
 ### NAS 发现与登录
