@@ -434,12 +434,6 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
             setOnPreparedListener { mp ->
                 if (mp !== mediaPlayer) return@setOnPreparedListener
                 Log.i(TAG, "Ijk prepared, start playback source=$sourceUrl recoveryTarget=${recoveryTargetMs}ms")
-                start()
-                // 重建播放器后恢复倍速（setSpeed 需在 prepared 后应用才稳）
-                if (currentSpeed != 1.0f) {
-                    runCatching { setSpeed(currentSpeed) }
-                        .onFailure { Log.w(TAG, "setSpeed after prepared failed", it) }
-                }
                 val seekPos = pendingSeekAfterPrepareMs
                 if (seekPos >= 0) {
                     pendingSeekAfterPrepareMs = -1L
@@ -449,17 +443,26 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     // 接近片尾（最后 5%）的旧进度不续播，直接从头开始，避免一打开就结束
                     if (fromResume && dur > 0L && seekPos >= (dur * 0.95).toLong()) {
                         Log.i(TAG, "Resume position ${seekPos}ms near end of ${dur}ms, start from beginning")
+                        start()
                         hideLoading()
                     } else {
                         Log.i(TAG, "Auto-seeking to ${seekPos}ms after prepare (resume/reload)")
                         if (fromResume) {
                             Toast.makeText(this@PlayerActivity, "从 ${formatTime(seekPos)} 继续播放", Toast.LENGTH_SHORT).show()
                         }
-                        // 保留 loading 直到 onSeekComplete，避免恢复时黑屏闪一下
+                        // 先 seek 再 start：避免新播放器先从 0 或分段起点渲染几帧再跳到目标位置。
+                        // 精确 seek 会丢弃目标位置之前的帧，loading 保留到 onSeekComplete。
                         seekTo(seekPos)
+                        start()
                     }
                 } else {
+                    start()
                     hideLoading()
+                }
+                // 重建播放器后恢复倍速（setSpeed 需在 prepared 后应用才稳）
+                if (currentSpeed != 1.0f) {
+                    runCatching { setSpeed(currentSpeed) }
+                        .onFailure { Log.w(TAG, "setSpeed after prepared failed", it) }
                 }
                 // 起播后开启进度更新
                 progressHandler.removeCallbacks(progressRunnable)
@@ -547,6 +550,23 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
     }
 
     /**
+     * 续播/恢复时取"已播放过的最大位置"，避免 currentPosition 在错误/seek 瞬间回退到较早值
+     * 导致恢复到几秒前，再次重复播放一小段。夹到已知总时长以内。
+     */
+    private fun bestKnownPlaybackPositionMs(): Long {
+        val current = runCatching { mediaPlayer?.currentPosition ?: 0L }
+            .getOrDefault(0L)
+            .coerceAtLeast(0L)
+        val raw = maxOf(
+            current,
+            lastKnownPositionMs.coerceAtLeast(0L),
+            recoveryTargetMs.coerceAtLeast(0L),
+        )
+        val dur = lastKnownDurationMs
+        return if (dur > 0L) raw.coerceAtMost(dur) else raw
+    }
+
+    /**
      * 「自动（硬解优先）」模式下，硬解播放器第一次报错时自动切换为软解，并从当前位置继续。
      * 仅在 AUTO 模式且当前确实使用硬解时生效；「硬解」/「软解」严格按用户选择执行。
      */
@@ -556,12 +576,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
         val tk = pendingToken
         if (url.isNullOrBlank()) return false
         autoSoftFallback = true
-        val current = runCatching { mediaPlayer?.currentPosition ?: 0L }.getOrDefault(0L).coerceAtLeast(0L)
-        val pos = when {
-            current > 0L -> current
-            recoveryTargetMs >= 0L -> recoveryTargetMs
-            else -> lastKnownPositionMs.coerceAtLeast(0L)
-        }
+        val pos = bestKnownPlaybackPositionMs()
         Log.w(TAG, "Hardware decode failed what=$what extra=$extra at ${pos}ms; AUTO fallback to software")
         Toast.makeText(this, "硬解失败，已自动切换为软解", Toast.LENGTH_SHORT).show()
         resetRecoveryState()
@@ -589,11 +604,10 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
             Toast.makeText(this, getString(R.string.play_failed, what, extra), Toast.LENGTH_SHORT).show()
             return
         }
-        val current = runCatching { mediaPlayer?.currentPosition ?: 0L }.getOrDefault(0L).coerceAtLeast(0L)
-        val pos = when {
-            recoveryTargetMs >= 0L -> recoveryTargetMs
-            current > 0L -> current
-            else -> lastKnownPositionMs.coerceAtLeast(0L)
+        val pos = if (recoveryTargetMs >= 0L) {
+            recoveryTargetMs
+        } else {
+            bestKnownPlaybackPositionMs()
         }
         Log.e(TAG, "playback error what=$what extra=$extra at pos=${pos}ms -> auto recovery")
         scheduleRecovery(pos, "error($what/$extra)")
@@ -609,10 +623,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
             Log.w(TAG, "scheduleRecovery skipped: missing token/itemGuid ($reason)")
             return
         }
+        // 已经在恢复流程中时固定沿用原目标，避免旧播放器的滞后 currentPosition 把目标拉回几秒前。
         val target = when {
-            positionMs > 0L -> positionMs
             recoveryTargetMs >= 0L -> recoveryTargetMs
-            else -> 0L
+            positionMs > 0L -> positionMs
+            else -> lastKnownPositionMs.coerceAtLeast(0L)
         }
         recoveryTargetMs = target
         if (recoveryPending) {
@@ -1295,12 +1310,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
     /** 切换分辨率/音轨/字幕时重建播放器，并 seek 回当前播放位置（不从头开始） */
     private fun restartAtCurrentPosition(url: String) {
-        val cur = runCatching { mediaPlayer?.currentPosition ?: 0L }.getOrDefault(0L).coerceAtLeast(0L)
-        val pos = when {
-            recoveryTargetMs >= 0L -> recoveryTargetMs
-            cur > 0L -> cur
-            else -> lastKnownPositionMs.coerceAtLeast(0L)
-        }
+        val pos = if (recoveryTargetMs >= 0L) recoveryTargetMs else bestKnownPlaybackPositionMs()
         resetRecoveryState()
         pendingSeekAfterPrepareMs = if (pos > 0L) pos else -1L
         pendingSeekFromResumeMs = -1L
@@ -1377,8 +1387,12 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
             lastKnownPositionMs = current
         }
 
-        // 拖拽/长按快进快退期间，底部进度条和时间码同步预览目标位置
-        val displayPos = if (pendingSeekPosition >= 0L) pendingSeekPosition else current
+        // 拖拽/长按快进快退期间预览目标位置；恢复/续播 seek 完成前保持显示恢复目标，避免进度条跳回 0。
+        val displayPos = when {
+            pendingSeekPosition >= 0L -> pendingSeekPosition
+            target >= 0L -> target
+            else -> current
+        }
         binding.currentTimeText.text = formatTime(displayPos)
         binding.totalTimeText.text = if (total > 0) formatTime(total) else "--:--"
         if (total > 0) {

@@ -27,7 +27,7 @@ import kotlin.concurrent.thread
 /**
  * 飞牛 HLS 本地代理（带磁盘预取缓存）。
  *
- * 背景：飞牛的 play_link（/v/media/{id}/preset.m3u8）是 VOD 型 HLS（2s 一段），
+ * 背景：飞牛的 play_link（/v/media/{id}/preset.m3u8）是 VOD 型 HLS（通常 5s 一段），
  * 但用户侧实际是远程访问、链路不稳定。IjkPlayer 自带内存缓冲受限于 15MB（约 1 分钟），
  * 远程抖动较大时容易卡顿/断流。
  *
@@ -61,6 +61,12 @@ class HlsProxyServer(
     // 飞牛一次 play_link 的 HLS 会话约 100~120s 后过期，过期后分段返回 410 Gone。
     // 此时继续预取只会刷无用请求，等 PlayerActivity 续播创建新代理实例即可恢复。
     @Volatile private var upstreamGone: Boolean = false
+    // 跨会话复用磁盘缓存前的校验状态：旧版本（V19 及之前）的缓存可能混入不同 play_link 会话的分段，
+    // 分段边界可能错位重叠（播放时表现为一小段重复）。升级后先用 schema 清掉旧缓存；
+    // 新会话首次命中已缓存分段时再回源对比该分段，不一致则清空整个会话缓存，避免新旧分段混拼。
+    @Volatile private var reuseValidationPending: Boolean = false
+    @Volatile private var reuseValidated: Boolean = false
+    private val reuseValidationLock = Any()
     private val activeServeCount = AtomicInteger(0)
     private val segmentLocks = ConcurrentHashMap<Int, Any>()
 
@@ -98,6 +104,9 @@ class HlsProxyServer(
         serverSocket = socket
         port = socket.localPort
         sessionDir = prepareSessionDir()
+        reuseValidationPending = sessionDir?.listFiles()
+            ?.any { it.isFile && it.name.startsWith("seg_") && it.length() > 0 } == true
+        reuseValidated = false
         running.set(true)
 
         thread(name = "hls-proxy-$port", isDaemon = true) {
@@ -144,6 +153,19 @@ class HlsProxyServer(
         if (!root.exists()) root.mkdirs()
         val dir = File(root, md5Hex(cacheKey))
         if (!dir.exists()) dir.mkdirs()
+        // 缓存 schema 升级：清掉旧版本留下的、可能跨会话混拼的分段缓存
+        val schemaFile = File(dir, CACHE_SCHEMA_FILE)
+        val schemaOk = runCatching { schemaFile.exists() && schemaFile.readText().trim() == CACHE_SCHEMA_VERSION }.getOrDefault(false)
+        if (!schemaOk) {
+            var removed = 0
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && (f.name.startsWith("seg_") || f.name.contains(".part"))) {
+                    if (runCatching { f.delete() }.getOrDefault(false)) removed++
+                }
+            }
+            runCatching { schemaFile.writeText(CACHE_SCHEMA_VERSION) }
+            if (removed > 0) Log.i(TAG, "cache schema upgraded to $CACHE_SCHEMA_VERSION, cleared $removed legacy segment files")
+        }
         // 清掉上次异常退出留下的临时文件
         dir.listFiles()?.forEach { f ->
             if (f.isFile && f.name.contains(".part")) {
@@ -362,6 +384,22 @@ class HlsProxyServer(
         synchronized(cacheStateLock) {
             segments = list
             val dir = sessionDir
+            if (dir != null && list.isNotEmpty()) {
+                // 分段数量/时长结构变化说明服务端切分方式变了，旧缓存不能再按 index 复用
+                var sigHash = 1L
+                for (s in list) sigHash = 31L * sigHash + s.durationMs
+                val sig = "${list.size}:$sigHash"
+                val metaFile = File(dir, PLAYLIST_META_FILE)
+                val oldSig = if (metaFile.exists()) runCatching { metaFile.readText().trim() }.getOrNull() else null
+                if (oldSig != null && oldSig != sig) {
+                    val removed = clearSegmentFiles(dir)
+                    reuseValidationPending = false
+                    reuseValidated = true
+                    prefetchIndex = 0
+                    Log.w(TAG, "playlist signature changed old=$oldSig new=$sig, cleared $removed cached segments")
+                }
+                if (oldSig != sig) runCatching { metaFile.writeText(sig) }
+            }
             val flags = BooleanArray(list.size)
             var bytes = 0L
             if (dir != null) {
@@ -377,6 +415,16 @@ class HlsProxyServer(
             cachedBytesTotal = bytes
             rebuildCachedTimelineLocked()
         }
+    }
+
+    private fun clearSegmentFiles(dir: File): Int {
+        var removed = 0
+        dir.listFiles()?.forEach { f ->
+            if (f.isFile && (f.name.startsWith("seg_") || f.name.contains(".part") || f.name.startsWith("validate-"))) {
+                if (runCatching { f.delete() }.getOrDefault(false)) removed++
+            }
+        }
+        return removed
     }
 
     private fun markSegmentCached(index: Int, size: Long) {
@@ -475,10 +523,16 @@ class HlsProxyServer(
 
         var file = segmentFile(index)
         if (file != null && file.exists() && file.length() > 0) {
-            markSegmentCached(index, file.length())
-            touchSessionDir(dir)
-            serveLocalFile(output, file, method, requestHeaders)
-            return
+            if (reuseValidationPending && !reuseValidated) {
+                ensureReuseValidated(index)
+                file = segmentFile(index)
+            }
+            if (file != null && file.exists() && file.length() > 0) {
+                markSegmentCached(index, file.length())
+                touchSessionDir(dir)
+                serveLocalFile(output, file, method, requestHeaders)
+                return
+            }
         }
 
         activeServeCount.incrementAndGet()
@@ -647,6 +701,127 @@ class HlsProxyServer(
      * 下载单个分段到磁盘缓存（带同一分段去重锁）。
      * 成功返回 true；调用方（预取线程/同步请求）各自决定失败后的处理。
      */
+    private fun ensureReuseValidated(index: Int) {
+        synchronized(reuseValidationLock) {
+            if (!reuseValidationPending || reuseValidated) return
+            reuseValidated = true
+            val dir = sessionDir ?: return
+            val list = segments
+            if (index !in list.indices) return
+            val cached = segmentFile(index) ?: return
+            if (!cached.exists() || cached.length() <= 0) return
+            val tmp = File(dir, "validate-${index}-${System.nanoTime()}.part")
+            val ok = downloadToTemp(index, tmp)
+            if (!ok) {
+                runCatching { tmp.delete() }
+                // 回源失败（网络抖动/会话过期）时不惩罚本地缓存，先用旧缓存保证能播
+                Log.w(TAG, "cache reuse validation skipped (upstream unavailable) index=$index")
+                return
+            }
+            val same = tmp.length() == cached.length() && filesEqual(tmp, cached)
+            if (same) {
+                runCatching { tmp.delete() }
+                Log.i(TAG, "cache reuse validated index=$index bytes=${cached.length()}")
+                return
+            }
+            Log.w(
+                TAG,
+                "cache reuse mismatch index=$index cachedBytes=${cached.length()} upstreamBytes=${tmp.length()} " +
+                    "-> clear mixed session cache"
+            )
+            clearSegmentFiles(dir)
+            if (cached.exists()) cached.delete()
+            if (!tmp.renameTo(cached)) {
+                runCatching { tmp.delete() }
+            }
+            prefetchIndex = index + 1
+            touchSessionDir(dir)
+            updateSegments(list)
+            Log.i(TAG, "cache cleared and reseeded at index=$index bytes=${cached.length()}")
+        }
+    }
+
+    private fun filesEqual(a: File, b: File): Boolean {
+        if (a.length() != b.length()) return false
+        return try {
+            FileInputStream(a).use { fa ->
+                FileInputStream(b).use { fb ->
+                    val ba = ByteArray(32 * 1024)
+                    val bb = ByteArray(32 * 1024)
+                    while (true) {
+                        val na = fa.read(ba)
+                        val nb = fb.read(bb)
+                        if (na != nb) return false
+                        if (na <= 0) return true
+                        for (i in 0 until na) {
+                            if (ba[i] != bb[i]) return false
+                        }
+                    }
+                    @Suppress("UNREACHABLE_CODE")
+                    true
+                }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /** 校验用途：把指定分段回源下载到临时文件（不触碰缓存目录里的正式分段） */
+    private fun downloadToTemp(index: Int, tmp: File): Boolean {
+        val list = segments
+        if (index !in list.indices) return false
+        val url = list[index].absoluteUrl
+        var attempt = 0
+        while (attempt < 2 && running.get()) {
+            attempt++
+            var conn: HttpURLConnection? = null
+            try {
+                conn = openUpstreamConnection(url, "GET", emptyMap(), false)
+                val code = conn.responseCode
+                if (code == 410) {
+                    upstreamGone = true
+                    Log.w(TAG, "validate segment $index HTTP 410 Gone -> session expired")
+                    return false
+                }
+                if (code !in 200..299) {
+                    Log.w(TAG, "validate segment $index HTTP $code attempt=$attempt")
+                } else {
+                    val expected = responseContentLength(conn)
+                    var total = 0L
+                    if (tmp.exists()) tmp.delete()
+                    conn.inputStream.use { ins ->
+                        FileOutputStream(tmp).use { out ->
+                            val buf = ByteArray(32 * 1024)
+                            while (running.get()) {
+                                val n = ins.read(buf)
+                                if (n <= 0) break
+                                out.write(buf, 0, n)
+                                total += n
+                            }
+                            out.flush()
+                        }
+                    }
+                    if (!running.get()) throw IOException("proxy stopped")
+                    if (total > 0L && (expected <= 0L || total == expected)) return true
+                    throw IOException("incomplete validate total=$total expected=$expected")
+                }
+            } catch (e: Throwable) {
+                Log.w(TAG, "validate segment $index error attempt=$attempt: ${e.javaClass.simpleName}: ${e.message}")
+                runCatching { if (tmp.exists()) tmp.delete() }
+            } finally {
+                runCatching { conn?.disconnect() }
+            }
+            if (attempt < 2 && running.get()) {
+                try {
+                    Thread.sleep(300L)
+                } catch (_: InterruptedException) {
+                    break
+                }
+            }
+        }
+        return false
+    }
+
     private fun downloadSegment(index: Int, maxAttempts: Int): Boolean {
         val dir = sessionDir ?: return false
         val list = segments
@@ -990,6 +1165,9 @@ class HlsProxyServer(
 
     private companion object {
         private const val TAG = "HlsProxy"
+        private const val CACHE_SCHEMA_FILE = ".cache_schema"
+        private const val CACHE_SCHEMA_VERSION = "2"
+        private const val PLAYLIST_META_FILE = ".playlist_meta"
         private const val DEFAULT_SEGMENT_DURATION_MS = 2_000L
         private const val MAX_TOTAL_CACHE_BYTES = 512L * 1024 * 1024
         private const val CONNECT_TIMEOUT_MS = 8_000
