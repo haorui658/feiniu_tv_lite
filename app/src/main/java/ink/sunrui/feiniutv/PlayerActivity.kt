@@ -11,6 +11,8 @@ import androidx.appcompat.app.AppCompatActivity
 import ink.sunrui.feiniutv.databinding.ActivityPlayerBinding
 import ink.sunrui.feiniutv.network.HlsProxyServer
 import ink.sunrui.feiniutv.network.NasApiClient
+import ink.sunrui.feiniutv.store.DecodeMode
+import ink.sunrui.feiniutv.store.DecodeModeStore
 import java.io.File
 import kotlin.concurrent.thread
 import tv.danmaku.ijk.media.player.IMediaPlayer
@@ -69,6 +71,11 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var token: String = ""
     private var itemGuid: String = ""
     private var mediaGuid: String = ""
+
+    // 视频解码方式：auto=硬解优先失败回退软解，hard=强制硬解，soft=强制软解
+    private var decodeMode: DecodeMode = DecodeMode.AUTO
+    private var autoSoftFallback = false
+    private var currentPlayerUsesHardware = false
 
     // 联播队列。若非空，则正常播完后切到下一集。
     private var episodeGuids: ArrayList<String>? = null
@@ -162,6 +169,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
             finish()
             return
         }
+
+        decodeMode = DecodeModeStore.get()
+        Log.i(TAG, "decode mode=${decodeMode.prefValue} label=${getString(decodeMode.labelRes)}")
 
         IjkMediaPlayer.loadLibrariesOnce(null)
         IjkMediaPlayer.native_profileBegin("libijkplayer.so")
@@ -383,9 +393,22 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
 
         releasePlayer()
 
+        val useHardware = when (decodeMode) {
+            DecodeMode.HARD -> true
+            DecodeMode.SOFT -> false
+            DecodeMode.AUTO -> !autoSoftFallback
+        }
+        currentPlayerUsesHardware = useHardware
+        Log.i(TAG, "create Ijk player decodeMode=${decodeMode.prefValue} useHardware=$useHardware autoSoftFallback=$autoSoftFallback")
+
         val player = IjkMediaPlayer().apply {
             setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "start-on-prepared", 0)
-            setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", 0)
+            setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec", if (useHardware) 1L else 0L)
+            if (useHardware) {
+                // 允许 MediaCodec 接管所有声明支持的视频编码，并处理分辨率切换
+                setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-all-videos", 1L)
+                setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "mediacodec-handle-resolution-change", 1L)
+            }
             setOption(IjkMediaPlayer.OPT_CATEGORY_PLAYER, "framedrop", 1)
             // ===== 抗远程抖动的 Ijk 大缓冲配置 =====
             // Ijk 0.8.8 自身 packet buffer 上限为 15MB（默认也是 15MB），min-frames 默认 50000；
@@ -467,6 +490,9 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
                     return@setOnErrorListener true
                 }
                 Log.e(TAG, "Ijk error what=$what extra=$extra")
+                if (tryAutoFallbackToSoftware(what, extra)) {
+                    return@setOnErrorListener true
+                }
                 handlePlaybackError(what, extra)
                 true
             }
@@ -518,6 +544,38 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
             Log.e(TAG, "Ijk prepare failed source=$sourceUrl", it)
             handlePlaybackError(1, -1)
         }
+    }
+
+    /**
+     * 「自动（硬解优先）」模式下，硬解播放器第一次报错时自动切换为软解，并从当前位置继续。
+     * 仅在 AUTO 模式且当前确实使用硬解时生效；「硬解」/「软解」严格按用户选择执行。
+     */
+    private fun tryAutoFallbackToSoftware(what: Int, extra: Int): Boolean {
+        if (decodeMode != DecodeMode.AUTO || !currentPlayerUsesHardware || autoSoftFallback) return false
+        val url = pendingUpstreamUrl
+        val tk = pendingToken
+        if (url.isNullOrBlank()) return false
+        autoSoftFallback = true
+        val current = runCatching { mediaPlayer?.currentPosition ?: 0L }.getOrDefault(0L).coerceAtLeast(0L)
+        val pos = when {
+            current > 0L -> current
+            recoveryTargetMs >= 0L -> recoveryTargetMs
+            else -> lastKnownPositionMs.coerceAtLeast(0L)
+        }
+        Log.w(TAG, "Hardware decode failed what=$what extra=$extra at ${pos}ms; AUTO fallback to software")
+        Toast.makeText(this, "硬解失败，已自动切换为软解", Toast.LENGTH_SHORT).show()
+        resetRecoveryState()
+        pendingSeekAfterPrepareMs = if (pos > 0L) pos else -1L
+        pendingSeekFromResumeMs = -1L
+        lastKnownPositionMs = pos
+        userPaused = false
+        showLoading()
+        recoveryHandler.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                startPlayback(url, tk)
+            }
+        }, 120L)
+        return true
     }
 
     /**
@@ -815,6 +873,8 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
         // 新片源没有该档时 resolveAndPlay 会回退到原画优先
         // currentSpeed 保留（用户期望连贯）
         userPaused = false
+        // 新一集重新按「自动（硬解优先）」尝试硬解
+        autoSoftFallback = false
 
         setOverlayVisible(true)
         scheduleOverlayHide()

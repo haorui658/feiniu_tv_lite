@@ -1,5 +1,6 @@
 package ink.sunrui.feiniutv
 
+import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Intent
 import android.graphics.Rect
@@ -12,6 +13,7 @@ import android.view.View
 import android.view.Window
 import android.view.WindowManager
 import android.widget.TextView
+import android.widget.Toast
 import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import ink.sunrui.feiniutv.base.BaseVMActivity
@@ -19,6 +21,8 @@ import ink.sunrui.feiniutv.databinding.ActivityMainBinding
 import ink.sunrui.feiniutv.modules.login.LoginActivity
 import ink.sunrui.feiniutv.modules.server.ScanDeviceActivity
 import ink.sunrui.feiniutv.store.AccountStore
+import ink.sunrui.feiniutv.store.DecodeMode
+import ink.sunrui.feiniutv.store.DecodeModeStore
 import ink.sunrui.feiniutv.store.ServerStore
 import ink.sunrui.feiniutv.ui.home.HomeViewModel
 import java.text.SimpleDateFormat
@@ -115,14 +119,34 @@ class MainActivity : BaseVMActivity<ActivityMainBinding, HomeViewModel>() {
             startActivity(intent)
             finish()
         }
-        dialog.findViewById<View>(R.id.reloginButton)?.setOnClickListener {
-            dialog.dismiss()
-            // 保持服务器配置，仅清除 token → 回到登录页
-            AccountStore.clearToken()
-            val intent = Intent(this, LoginActivity::class.java)
-            intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-            startActivity(intent)
-            finish()
+        val decodeModeButton = dialog.findViewById<TextView>(R.id.decodeModeButton)
+        fun updateDecodeModeText() {
+            val mode = DecodeModeStore.get()
+            decodeModeButton?.text =
+                getString(R.string.settings_decode_mode, getString(mode.labelRes))
+        }
+        updateDecodeModeText()
+        decodeModeButton?.setOnClickListener {
+            val modes = DecodeMode.values()
+            val current = DecodeModeStore.get()
+            val labels = modes.map { mode ->
+                val name = getString(mode.labelRes)
+                if (mode == current) "$name ✓" else name
+            }.toTypedArray()
+            val picker = AlertDialog.Builder(this)
+                .setTitle(R.string.decode_mode_title)
+                .setItems(labels) { _, which ->
+                    val selected = modes[which]
+                    DecodeModeStore.set(selected)
+                    updateDecodeModeText()
+                    Toast.makeText(
+                        this,
+                        getString(R.string.settings_decode_mode, getString(selected.labelRes)),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+                .show()
+            picker.setOnDismissListener { decodeModeButton?.requestFocus() }
         }
         dialog.findViewById<View>(R.id.cancelButton)?.setOnClickListener {
             dialog.dismiss()

@@ -12,7 +12,7 @@ import ink.sunrui.feiniutv.store.ServerStore
  */
 object AppConfig {
     /** 应用迭代版本标记：设置弹窗展示用，后续每次修改递增（V10 → V11 → ...） */
-    const val APP_VERSION_TAG = "V17"
+    const val APP_VERSION_TAG = "V18"
 
     /** 业务接口 base，形如 `http://10.10.11.21:5666/v`。未配置时返回空字符串。 */
     val BASE_URL: String get() = ServerStore.getBaseUrl()

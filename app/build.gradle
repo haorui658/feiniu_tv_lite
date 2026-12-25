@@ -9,8 +9,8 @@ android {
         applicationId "ink.sunrui.feiniutv"
         minSdk 19
         targetSdk 34
-        versionCode 17
-        versionName "1.17.0"
+        versionCode 18
+        versionName "1.18.0"
         multiDexEnabled true
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"

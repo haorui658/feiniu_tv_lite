@@ -17,7 +17,11 @@
     <string name="settings_title_version">设置（%1$s）</string>
     <string name="settings_current_server">当前服务器：%1$s</string>
     <string name="settings_change_server">更换服务器（重新搜索 / 手动输入）</string>
-    <string name="settings_relogin">重新登录（保持当前服务器）</string>
+    <string name="settings_decode_mode">解码方式：%1$s</string>
+    <string name="decode_mode_title">解码方式</string>
+    <string name="decode_mode_auto">自动（硬解优先）</string>
+    <string name="decode_mode_hard">硬解</string>
+    <string name="decode_mode_soft">软解</string>
     <string name="settings_cancel">取消</string>
 
     <!-- Main 状态文案 -->
