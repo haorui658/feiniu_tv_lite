@@ -73,7 +73,7 @@ class PlayerActivity : AppCompatActivity(), SurfaceHolder.Callback {
     private var mediaGuid: String = ""
 
     // 视频解码方式：auto=硬解优先失败回退软解，hard=强制硬解，soft=强制软解
-    private var decodeMode: DecodeMode = DecodeMode.AUTO
+    private var decodeMode: DecodeMode = DecodeMode.SOFT
     private var autoSoftFallback = false
     private var currentPlayerUsesHardware = false
 

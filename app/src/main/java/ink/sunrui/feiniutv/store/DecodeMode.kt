@@ -14,8 +14,9 @@ enum class DecodeMode(val prefValue: String, val labelRes: Int) {
     SOFT("soft", R.string.decode_mode_soft);
 
     companion object {
+        // 默认软解，兼容性最好；需要硬解的用户可在设置中手动切换
         fun fromPref(value: String?): DecodeMode =
-            values().firstOrNull { it.prefValue == value } ?: AUTO
+            values().firstOrNull { it.prefValue == value } ?: SOFT
     }
 }
 

@@ -58,7 +58,7 @@
         android:text="@string/decode_mode_title"
         android:textColor="@color/btn_text_color"
         android:textSize="15sp"
-        tools:text="解码方式：自动（硬解优先）" />
+        tools:text="解码方式：软解" />
 
     <TextView
         android:id="@+id/cancelButton"
